@@ -10,6 +10,7 @@ tasks:
     covers: [AC-001.1, AC-001.3, AC-001.4, AC-001.5, AC-001.6, AC-001.7]
     parallel_safe: true
     depends_on: []
+    done: true
   - id: t2
     title: Add the create-task Server Action, the task form and the contract adapter
     files: [app/actions.ts, app/_components/task-form.tsx, app/_components/task-form.module.css, tests/contract/adapter.ts]
@@ -34,6 +35,7 @@ tasks:
     covers: [AC-001.1, AC-001.3]
     parallel_safe: true
     depends_on: []
+    done: true
 ---
 
 # Plan — 001 Start page that lists the tasks and creates a task through the Task API
