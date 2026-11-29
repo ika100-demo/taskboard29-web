@@ -31,6 +31,7 @@ tasks:
     covers: [AC-001.1, AC-001.2, AC-001.3, AC-001.6]
     parallel_safe: false
     depends_on: [t2, t3]
+    done: true
   - id: t5
     title: Add the start-page smoke tests (read-only and @writes)
     files: [e2e/smoke.spec.ts]
