@@ -1,7 +1,7 @@
 ---
 spec_id: 001-start-page-that-lists-the-tasks-and
 title: Start page that lists the tasks and creates a task through the Task API
-status: building
+status: done
 priority: P1
 shape: web-nextjs
 parent: ika100-demo/taskboard29-gitops:001-persistent-tasks-in-postgres-with-a-web
@@ -170,3 +170,4 @@ with `smoke-<uuid>` titles; keep a read-only @smoke check that the start page lo
 - 2026-11-29 created from the system plan, with its criteria (spec 147)
 - 2026-11-29 approved
 - 2026-11-29 building
+- 2026-11-29 done
