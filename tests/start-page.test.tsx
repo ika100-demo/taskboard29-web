@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import HomePage from "@/app/page";
@@ -58,11 +58,13 @@ function fill(title: string, date?: string) {
   if (date) fireEvent.change(dateInput(), { target: { value: date } });
 }
 
+// Returned order matches no natural sort: titles go W, B, C and ids go 2, 3, 1.
 const tasks: Task[] = [
-  { id: "1", title: "Buy milk", due_date: "2026-12-01" },
-  { id: "2", title: "Call the plumber", due_date: null },
-  { id: "3", title: "Write report", due_date: "2026-11-20" },
+  { id: "2", title: "Write report", due_date: "2026-11-20" },
+  { id: "3", title: "Buy milk", due_date: "2026-12-01" },
+  { id: "1", title: "Call the plumber", due_date: null },
 ];
+const plumber = tasks[2];
 
 beforeEach(() => {
   vi.stubEnv("TASK_API_URL", API);
@@ -82,18 +84,18 @@ describe("start page: listing", () => {
     expect(calls[0]).toMatchObject({ url: `${API}/tasks`, method: "GET" });
     const items = itemTexts();
     expect(items).toHaveLength(3);
-    expect(items[0]).toContain("Buy milk");
-    expect(items[0]).toContain("2026-12-01");
-    expect(items[1]).toContain("Call the plumber");
-    expect(items[2]).toContain("Write report");
-    expect(items[2]).toContain("2026-11-20");
+    expect(items[0]).toContain("Write report");
+    expect(items[0]).toContain("2026-11-20");
+    expect(items[1]).toContain("Buy milk");
+    expect(items[1]).toContain("2026-12-01");
+    expect(items[2]).toContain("Call the plumber");
   });
 
   it("AC-001.1 shows no date for a task whose due_date is null", async () => {
     stubApi(() => json(tasks));
     await openPage();
 
-    const second = screen.getAllByRole("listitem")[1];
+    const second = screen.getAllByRole("listitem")[2];
     expect(second).toHaveTextContent("Call the plumber");
     expect(second.textContent).not.toMatch(/\d{4}-\d{2}-\d{2}/);
     expect(within(second).queryByText(/^Due/)).toBeNull();
@@ -144,8 +146,14 @@ describe("start page: load errors", () => {
   it("AC-001.6 shows the load error when GET /tasks takes longer than 5 seconds", async () => {
     stubApi(hanging);
     vi.useFakeTimers();
-    const pending = HomePage();
-    await vi.advanceTimersByTimeAsync(5000);
+    let settled = false;
+    const pending = Promise.resolve(HomePage()).then((page) => {
+      settled = true;
+      return page;
+    });
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
     const page = await pending;
     vi.useRealTimers();
     render(page);
@@ -155,9 +163,10 @@ describe("start page: load errors", () => {
 
 describe("start page: creating a task", () => {
   it("AC-001.3 posts the title and due date and appends the returned task without a reload", async () => {
-    const created: Task = { id: "9", title: "Buy milk", due_date: "2026-12-24" };
+    // The returned task differs from what was typed, so only rendering the response passes.
+    const created: Task = { id: "9", title: "Buy milk (saved)", due_date: "2026-12-25" };
     stubApi(
-      () => json([tasks[1]]),
+      () => json([plumber]),
       () => json(created, 201),
     );
     await openPage();
@@ -165,29 +174,31 @@ describe("start page: creating a task", () => {
     fill("Buy milk", "2026-12-24");
     submit();
 
-    await screen.findByText("Buy milk");
+    await waitFor(() => expect(itemTexts()).toHaveLength(2));
     expect(posts()).toHaveLength(1);
     expect(posts()[0].url).toBe(`${API}/tasks`);
     expect(posts()[0].body).toEqual({ title: "Buy milk", due_date: "2026-12-24" });
     const items = itemTexts();
     expect(items).toHaveLength(2);
     expect(items[0]).toContain("Call the plumber");
-    expect(items[1]).toContain("Buy milk");
-    expect(items[1]).toContain("2026-12-24");
+    expect(items[1]).toContain("Buy milk (saved)");
+    expect(items[1]).toContain("2026-12-25");
+    expect(items[1]).not.toContain("2026-12-24");
     expect(titleInput()).toHaveValue("");
   });
 
   it("AC-001.3 posts due_date null when no date is picked and replaces 'No tasks yet.'", async () => {
     stubApi(
       () => json([]),
-      () => json({ id: "9", title: "Buy milk", due_date: null }, 201),
+      () => json({ id: "9", title: "Buy milk (saved)", due_date: null }, 201),
     );
     await openPage();
 
     fill("Buy milk");
     submit();
 
-    await screen.findByText("Buy milk");
+    await waitFor(() => expect(itemTexts()).toHaveLength(1));
+    expect(itemTexts()[0]).toContain("Buy milk (saved)");
     expect(posts()[0].body).toEqual({ title: "Buy milk", due_date: null });
     expect(screen.queryByText("No tasks yet.")).toBeNull();
     expect(titleInput()).toHaveValue("");
@@ -229,6 +240,36 @@ describe("start page: title validation", () => {
     expect(posts()).toHaveLength(1);
     expect(screen.queryByText(TITLE_MESSAGE)).toBeNull();
   });
+
+  it("AC-001.4 counts Unicode code points: 200 astral characters are accepted", async () => {
+    const title = "\u{1F600}".repeat(200);
+    stubApi(
+      () => json([]),
+      () => json({ id: "9", title, due_date: null }, 201),
+    );
+    await openPage();
+
+    fill(title);
+    submit();
+
+    await waitFor(() => expect(itemTexts()).toHaveLength(1));
+    expect(posts()).toHaveLength(1);
+    expect(posts()[0].body).toEqual({ title, due_date: null });
+    expect(screen.queryByText(TITLE_MESSAGE)).toBeNull();
+  });
+
+  it("AC-001.4 counts Unicode code points: 201 astral characters are rejected", async () => {
+    const title = "\u{1F600}".repeat(201);
+    stubApi(() => json([]));
+    await openPage();
+
+    fill(title);
+    submit();
+
+    await screen.findByText(TITLE_MESSAGE);
+    expect(titleInput()).toHaveValue(title);
+    expect(posts()).toHaveLength(0);
+  });
 });
 
 describe("start page: Task API validation answers", () => {
@@ -252,17 +293,50 @@ describe("start page: Task API validation answers", () => {
   it("AC-001.5 shows the due_date entry msg next to the date input", async () => {
     stubApi(
       () => json([]),
-      () => json({ detail: [{ loc: ["body", "due_date"], msg: "Date is in the past", type: "value_error" }] }, 422),
+      () => json({ detail: [{ loc: ["body", "due_date"], msg: "Date rejected by the Task API", type: "value_error" }] }, 422),
     );
     await openPage();
 
     fill("Buy milk", "2020-01-01");
     submit();
 
-    await screen.findByText("Date is in the past");
-    expect(dateInput()).toHaveAccessibleDescription("Date is in the past");
+    await screen.findByText("Date rejected by the Task API");
+    expect(dateInput()).toHaveAccessibleDescription("Date rejected by the Task API");
     expect(titleInput()).toHaveValue("Buy milk");
     expect(dateInput()).toHaveValue("2020-01-01");
+    expect(screen.queryByText(SAVE_ERROR)).toBeNull();
+  });
+
+  it("AC-001.5 accepts a plain string loc for title", async () => {
+    stubApi(
+      () => json([]),
+      () => json({ detail: [{ loc: "title", msg: "Title is already taken", type: "value_error" }] }, 422),
+    );
+    await openPage();
+
+    fill("Buy milk", "2026-12-24");
+    submit();
+
+    await screen.findByText("Title is already taken");
+    expect(titleInput()).toHaveAccessibleDescription("Title is already taken");
+    expect(titleInput()).toHaveValue("Buy milk");
+    expect(screen.queryByText(SAVE_ERROR)).toBeNull();
+  });
+
+  it("AC-001.5 accepts a plain string loc for due_date", async () => {
+    stubApi(
+      () => json([]),
+      () => json({ detail: [{ loc: "due_date", msg: "Date rejected by the Task API", type: "value_error" }] }, 422),
+    );
+    await openPage();
+
+    fill("Buy milk", "2026-12-24");
+    submit();
+
+    await screen.findByText("Date rejected by the Task API");
+    expect(dateInput()).toHaveAccessibleDescription("Date rejected by the Task API");
+    expect(dateInput()).toHaveValue("2026-12-24");
+    expect(screen.queryByText(SAVE_ERROR)).toBeNull();
   });
 });
 
@@ -306,7 +380,11 @@ describe("start page: save errors", () => {
     vi.useFakeTimers();
     submit();
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(5000);
+      await vi.advanceTimersByTimeAsync(4999);
+    });
+    expect(screen.queryByText(SAVE_ERROR)).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
     });
     vi.useRealTimers();
 
